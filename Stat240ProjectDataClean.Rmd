@@ -1,0 +1,31 @@
+---
+title: "STAT 240 Project Data Cleaning"
+author: "Harry Ding, Kai Farley, Ryan Kim"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, error = FALSE, warning = FALSE, message = FALSE)
+library(tidyverse)
+```
+
+```{r}
+counties_raw <- read.csv("../data/us-counties-all-data.csv")
+
+head(counties_raw)
+names(counties_raw)
+
+counties_clean <- counties_raw %>% 
+  select(fips, name, state, density_per_sqmi, median_household_income_usd) %>% 
+  drop_na(density_per_sqmi, median_household_income_usd)
+
+head(counties_clean)
+glimpse(counties_clean)
+nrow(counties_raw) - nrow(counties_clean) # determine how many rows were removed from the drop_na 
+```
+
+```{r}
+View(counties_clean)
+```
+
+
