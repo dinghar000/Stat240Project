@@ -1,0 +1,208 @@
+---
+title: "Stat240ProjectCode"
+author: "Harry Ding, Kai Farley, Ryan Kim"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+# Set Up and Clean the Dataset 
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, error = TRUE)
+
+library(tidyverse)
+counties_raw <- read.csv("us-counties-all-data.csv", comment.char = "#")
+
+head(counties_raw)
+names(counties_raw)
+
+counties_clean <- counties_raw %>% 
+  select(fips, name, state, density_per_sqmi, median_household_income_usd) %>% 
+  drop_na(density_per_sqmi, median_household_income_usd)
+
+head(counties_clean)
+glimpse(counties_clean)
+nrow(counties_raw) - nrow(counties_clean) # determine how many rows were removed from the drop_na 
+```
+
+
+# Introduction
+
+Population density varies widely across the United States, from sparsely populated rural counties to crowded urban centers. Where people live can shape the jobs they have access to and the costs they face. We wanted to know whether counties where people live closer together also tend to have higher household incomes.
+
+- Across U.S. counties, is there a linear relationship between county median household income and the base-10 logarithm of population density?
+
+We found that denser counties tended to have higher median household incomes. Our model estimates that counties with ten times the population density had a median household income about $8,475 higher on average. Incomes still varied widely among counties with similar population densities.
+
+# Background
+
+## Data Sources
+
+We used the **Everything** CSV, which compiles U.S. Census Bureau data for 3,144 counties and county equivalents across the 50 states and the District of Columbia. [County Maps US downloads](https://countymapsus.com/downloads/)
+
+County Maps US calculated population density by dividing the Census Bureau's Vintage 2025 population estimates by the land area reported in the 2025 Gazetteer. The income figures come from the Census Bureau's 2020–2024 American Community Survey five-year estimates, which combine survey responses collected over that period. [County Maps US methodology](https://countymapsus.com/methodology/)
+
+
+## Variables
+
+- **Population density** measures the number of people per square mile of land. In our regression, we use the base-10 logarithm of density. A one-unit increase on this scale represents a tenfold increase in population density, such as going from 100 to 1,000 people per square mile.
+- **Median household income** is the midpoint of household incomes within each county, measured in U.S. dollars. It is the outcome we compare across counties.
+
+
+## Data Structure
+
+- **Rows.** Each row represents one U.S. county or county equivalent. Each county contributes one observation to the analysis.
+- **Number of counties analyzed.** We analyzed `r format(nrow(counties_clean), big.mark = ",")` counties. We excluded records with missing density or income and required density to be positive so we could take its logarithm.
+
+
+
+
+# Summary Statistics for our two Variables
+
+```{r}
+summary_stats <- counties_clean %>%
+  summarise(counties = n(),
+    mean_density = mean(density_per_sqmi),
+    median_density = median(density_per_sqmi),
+    mean_income = mean(median_household_income_usd),
+    median_income = median(median_household_income_usd),
+    min_income = min(median_household_income_usd),
+    max_income = max(median_household_income_usd))
+
+summary_stats
+```
+
+summary_stats
+## Research Question
+
+Is there a significant linear relationship between population density and median household income across U.S. counties?
+
+
+
+
+# Scatterplot between population density and median household income for visualiation
+
+```{r}
+ggplot(counties_clean, aes(x = density_per_sqmi, y = median_household_income_usd)) + 
+  geom_point(alpha = 0.4) + 
+  geom_smooth(method = "lm", se = FALSE) + 
+  scale_x_log10() + 
+  labs(title = "Population Density vs. Median Household Income", x = "Population Density per Square Mile (log scale)", y = "Median Household Income (USD)") + theme_minimal()
+
+ggplot(counties_clean, aes(x = density_per_sqmi, y = median_household_income_usd)) + 
+  geom_point(alpha = 0.4) + 
+  geom_smooth(method = "lm", se = FALSE)  + 
+  labs(title = "Population Density vs. Median Household Income", x = "Population Density per Square Mile (linear scale)", y = "Median Household Income (USD)") + theme_minimal()
+```
+
+# Compare Difference Between Linear and Logarithmic Model
+```{r}
+model_linear <- lm(median_household_income_usd ~ density_per_sqmi, data = counties_clean)
+
+model_log <- lm(median_household_income_usd ~ log10(density_per_sqmi), data = counties_clean) # Log Model is better, R² of 0.1419, R approximately 0.377, p-value: < 2.2e-16
+
+summary(model_linear)
+summary(model_log)
+
+plot(model_log, which = 1) # ideally, the red line should be approximately horizontal around zero but it's not so it suggests the relationship may not be perfectly linear 
+plot(model_log, which = 2) # the Q-Q plot indicates that the residuals deviate from a normal distribution, but sample size large enough and we can still proceed with acknowledging this 
+```
+# 95% Confidence Interval
+```{r}
+confint(model_log, level = 0.95)
+```
+we are 95% confident that, for every tenfold increase in population density, the mean county median household income increases by between 7746 and 9204 USD
+
+# Final Plot that is more Aesthetic
+```{r}
+final_plot <- ggplot(counties_clean, aes(x = density_per_sqmi, y = median_household_income_usd)) +
+  geom_point(alpha = 0.25, color = "gray40") +
+  geom_smooth(method = "lm", se = FALSE, color = "steelblue", linewidth = 1.2) +
+  scale_x_log10(labels = scales::label_comma()) +
+  scale_y_continuous(labels = scales::label_dollar()) +
+  labs(title = "Population Density and Household Income",
+    subtitle = "U.S. Counties | Logarithmic Population Density",
+    x = "Population Density (People per Square Mile, Log Scale)",
+    y = "Median Household Income (USD)",
+    caption = "Source: County Maps US / U.S. Census Bureau") +
+  theme_minimal()
+
+final_plot
+```
+
+# important regression statistics for statistical analysis?
+```{r}
+model_summary <- summary(model_log)
+
+regression_results <- tibble(
+  Statistic = c("Sample Size",
+    "Intercept",
+    "Slope",
+    "R-squared",
+    "Adjusted R-squared",
+    "P-value for slope",
+    "Residual Standard Error"),
+  Value = c(nobs(model_log),
+    coef(model_log)[1],
+    coef(model_log)[2],
+    model_summary$r.squared,
+    model_summary$adj.r.squared,
+    coef(model_summary)[2, 4],
+    model_summary$sigma))
+
+knitr::kable(regression_results, digits = 4)
+```
+## Hypothesis Testing
+
+We are testing whether there is a significant linear
+relationship between log-transformed population density
+and median household income across U.S. counties.
+
+Null Hypothesis: H0: β1 = 0
+
+Alternative Hypothesis: HA: β1 ≠ 0
+
+Significance Level: α = 0.05
+```{r}
+summary(model_log)
+```
+Because the p-value of 2.2e-16 is less than 0.05, we reject the null hypothesis.
+
+This provides statistically significant evidence of a positive relationship between log-transformed population density and median household income
+
+# Discussion
+
+## a. Further Interpretation
+
+The results of our analysis show that the p-value (less than 2.2e-16) is much smaller than our significance level of 0.05. Therefor, we reject the null hypothesis and conclude that there is statistically significant evidence of a positive linear relationship between log-transformed population density and median household income across U.S. counties.
+
+For non-statistical readers, the p-value represents the probability of observing a relationship as statistically extreme as ours. If there were actually no linear relationship between log-transformed population density and median household income, the extremely small p-value provides strong evidence against this assumption.
+
+Our 95% confidence interval for the slope is ($7,746, $9,204). This means that we are 95% confident that, for every tenfold increase in population density, the mean county median household income is between $7,746 and $9,204 higher. For example, take a county with a population density of 1,000 people per square mile would be predicted to have a higher median household income than a county with a population density of 100 people per square mile by an amount within this estimated range, on average.
+
+Our regression model has an R-squared value of 0.1419, meaning that approximately 14.19% of the variation in median household income across counties is explained by log-transformed population density. Although the relationship is statistically significant, population density alone is not a particularly strong predictor of median household income.
+
+The combination of our small p-value and entirely positive confidence interval provides strong evidence of a positive relationship between population density and median household income. However, this relationship does not necessarily mean causation.
+
+## b. Shortcomings of the Analysis
+
+- **Unaccounted Variables:** Our analysis only considers population density and median household income. Other factors, such as education levels, employment, and unemployment rates, could influence household income. Including these variables could provide a more comprehensive understanding of the relationship.
+- **Cost of Living:** Counties with higher population densities may also have higher costs of living. Although households in densely populated counties may earn more money, this does not necessarily mean they have more purchasing power or a higher standard of living.
+- **Linearity Assumption:** Although the logarithmic transformation improved our regression model, the residuals versus fitted values plot suggests that the relationship may not be perfectly linear. This indicates that our model may not fully capture the relationship between the two variables.
+- **Normality Assumption:** The Q-Q plot shows that the residuals deviate from a normal distribution. While our large sample size helps reduce concerns about moderate departures from normality, this assumption is still a limitation of our analysis.
+- **Independence Assumption:** Geographically neighboring counties may share similar economic conditions, employment opportunities, and population characteristics. Therefore, county observations may not be completely independent of one another, potentially affecting the reliability of our confidence interval and hypothesis test.
+- **Correlation versus Causation:** Because our analysis uses observational data, we cannot conclude that increasing population density directly causes an increase in median household income.
+- **County-Level Data:** Our analysis examines counties rather than individual households. Therefore, our findings cannot necessarily be generalized to individual residents living in more densely populated areas.
+
+## c. Additional Questions and Recommendations for Future Research
+
+1. **Geographic Comparisons:** Future research could examine the relationship between population density and median household income within individual states or geographic regions to determine whether the relationship is consistent across the United States.
+
+2. **Adjusting for Cost of Living:** Comparing population density with household income adjusted for regional costs of living could help determine whether residents of densely populated counties have greater purchasing power.
+
+3. **Expanding the Dataset:** Including more variables such as education, unemployment rates, housing costs, and employment opportunities could help explain more of the variation in median household income.
+
+4. **Urban and Rural Comparisons:** Separating counties into urban, suburban, and rural categories could help identify whether the relationship differs depending on the type of community.
+
+5. **Alternative Regression Models:** Exploring other transformations or nonlinear regression models could help determine whether a different model better captures the relationship between population density and median household income.
+
+
